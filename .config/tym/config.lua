@@ -2,67 +2,70 @@
 local tym = require("tym")
 local string = require("string")
 
-local function is_hex(color)
-	local match = string.match(color, "^#%x%x%x%x%x%x")
+local home = os.getenv("HOME")
+local BG_TRANSPARENCY = 0.95
 
-	return match ~= nil
-end
-
-local function is_rgba(color)
-	local match = string.match(color, "^rgba")
-
-	return match ~= nil
-end
-
-local function to_rgba(hex_color, alpha)
-	local current_locale = os.setlocale(nil)
-
-	os.setlocale("C")
-
-	local hex_num = hex_color:gsub("#", "")
-	local rgba_str = "rgba("
-
-	rgba_str = rgba_str .. tonumber("0x" .. hex_num:sub(1, 2)) .. ", "
-	rgba_str = rgba_str .. tonumber("0x" .. hex_num:sub(3, 4)) .. ", "
-	rgba_str = rgba_str .. tonumber("0x" .. hex_num:sub(5, 6)) .. ", "
-	rgba_str = rgba_str .. tonumber(alpha) .. ")"
-
-	os.setlocale(current_locale)
-
-	return rgba_str
-end
-
-local function to_hex(rgba_color)
-	local i = 1
-	local matches = {}
-	local r, g, b
-	for match in string.gmatch(rgba_color, "%d+,") do
-		if i > 3 then
-			break
-		end
-
-		local digits = string.gsub(match, ",", "")
-		digits = string.format("%02x", tonumber(digits))
-
-		matches[i] = digits
-
-		i = i + 1
+-- Gratefully copied from endaaman's dotfiles,
+-- adapted to handle Lua modules
+function get_module(path)
+	local f = io.open(path, "r")
+	if f ~= nil then
+		io.close(f)
+		return dofile(path)
 	end
+end
 
-	r = matches[1]
-	g = matches[2]
-	b = matches[3]
+local hex_util = get_module(home .. "/.config/tym/lua/hex.lua")
+local rgba_util = get_module(home .. "/.config/tym/lua/rgba.lua")
 
-	if r == nil or g == nil or b == nil then
-		return rgba_color
-	end
-
-	return "#" .. string.gsub(r, ",", "") .. string.gsub(g, ",", "") .. string.gsub(b, ",", "")
+local function unpack_rgba(rgba)
+	return rgba.r, rgba.g, rgba.b, rgba.a
 end
 
 local function set_bg_color(new_bg_color)
 	tym.set("color_background", new_bg_color)
 	tym.set("color_window_background", new_bg_color)
+end
+
+local function set_bg_transparency(alpha)
+	local bg = tym.get("color_background")
+	local r, g, b, rgba
+
+	rgba = rgba_util.get_rgba(bg)
+
+	if rgba == nil then
+		rgba = hex_util.get_hex(bg)
+	end
+
+	r, g, b, _ = unpack_rgba(rgba)
+
+	local bg_trans = rgba_util.to_rgba(r, g, b, alpha)
+
+	set_bg_color(bg_trans)
+end
+
+local function toggle_bg_transparency()
+	local bg = tym.get("color_background")
+	local r, g, b, rgba
+
+	rgba = rgba_util.get_rgba(bg)
+
+	if rgba ~= nil then
+		r, g, b, _ = unpack_rgba(rgba)
+
+		local new_bg = hex_util.to_hex(r, g, b)
+
+		set_bg_color(new_bg)
+		return
+	end
+
+	rgba = hex_util.get_hex(bg)
+
+	r, g, b, _ = unpack_rgba(rgba)
+
+	local new_bg = rgba_util.to_rgba(r, g, b, BG_TRANSPARENCY)
+
+	set_bg_color(new_bg)
 end
 
 -- set by table
@@ -89,19 +92,7 @@ tym.set_keymaps({
 		tym.set("color_foreground", old_bg)
 	end,
 	["<Ctrl><Shift>t"] = function()
-		local bg = tym.get("color_background")
-
-		if is_rgba(bg) then
-			local new_bg = to_hex(bg)
-
-			set_bg_color(new_bg)
-		elseif is_hex(bg) then
-			local new_bg = to_rgba(bg, 0.95)
-
-			set_bg_color(new_bg)
-		else
-			return
-		end
+		toggle_bg_transparency()
 	end,
 	["<Ctrl>equal"] = function()
 		tym.set("scale", 100)
@@ -115,3 +106,5 @@ tym.set_keymaps({
 		tym.set("scale", s)
 	end,
 })
+
+set_bg_transparency(BG_TRANSPARENCY)
